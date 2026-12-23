@@ -64,7 +64,9 @@ class InviteStudent(Task):
                     EN: "The invitation student interface cannot click the confirm button, quit the invitation task"
                 }))
                 return
-            if config.userconfigdict["CAFE_INVITE_SAME_NAME_DELAY"]:
+            # 换装和跨馆也会出现非“通知”弹窗。两馆先摸头时始终使用原序号。
+            if (not config.userconfigdict["CAFE_TOUCH_BEFORE_INVITE"]
+                    and config.userconfigdict["CAFE_INVITE_SAME_NAME_DELAY"]):
                 # 需要考虑是否有同名学生 也就是弹窗是否是通知弹窗
                 if not match(popup_pic(PopupName.POPUP_NOTICE)):
                     # 不是通知弹窗，发生同名，需要将邀请下标顺延
@@ -74,6 +76,9 @@ class InviteStudent(Task):
                     else:
                         # 顺序顺延
                         self.stuind += 1
+                    if self.stuind < 0 or self.stuind >= 5:
+                        logging.warn(istr({CN: "顺延超出邀请范围", EN: "No more invite positions"}))
+                        return
                     logging.warn(istr({
                         # 打印下标
                         CN: f"邀请的学生已经在咖啡馆中, 邀请下标顺延: {self.stuind}",
@@ -84,12 +89,10 @@ class InviteStudent(Task):
                     continue
             # 其他情况退出while循环
             break
-        # 确认，直到看不见通知确认按钮
-        self.run_until(
-            lambda: click(button_pic(self.confirm_invite_button_pic)),
-            lambda: not match(button_pic(self.confirm_invite_button_pic))
-        )
-        self.status = self.STATUS_SUCCESS
+        # 跨馆和换装可能需要连续确认，超时不报告邀请成功。
+        confirm = button_pic(self.confirm_invite_button_pic)
+        if click(confirm) and self.run_until(lambda: click(confirm), lambda: not match(confirm)):
+            self.status = self.STATUS_SUCCESS
 
     def post_condition(self) -> bool:
         self.clear_popup()
