@@ -2,6 +2,12 @@ from .basic_objects import *
 from modules.utils import *
 
 
+def timed_cafe_touch(times):
+    # 任务本身也会导入 define_actions，等到执行时再加载。
+    from modules.AllTask.InCafe.TimedTouch import run_timed_touch
+    return run_timed_touch(times)
+
+
 _main_actions = [
     SubActionMainObj(
         id_name='click_pic_a',
@@ -87,6 +93,14 @@ _main_actions = [
         action_params=[
             ParamsObj('time_seconds', 'time_seconds', ParamsTypes.NUMBER, 1)
         ],
+        line_edit_type=None,
+        edit_value_map=None
+    ),
+    SubActionMainObj(
+        id_name="timed_cafe_touch_a",
+        action_gui_name="timed_cafe_touch_a",
+        action_func=timed_cafe_touch,
+        action_params=[ParamsObj("times", "HH:MM, HH:MM", ParamsTypes.STRING, "09:00,12:05")],
         line_edit_type=None,
         edit_value_map=None
     ),
