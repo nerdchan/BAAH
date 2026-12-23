@@ -8,7 +8,10 @@ from modules.AllPage.Page import Page
 from modules.AllTask.Task import Task
 from modules.AllTask.SubTask.ScrollSelect import ScrollSelect
 
-from modules.utils import click, swipe, match, page_pic, button_pic, popup_pic, sleep, ocr_area, config, istr, CN, EN
+from modules.utils import (click, match, button_pic, popup_pic, config, istr, CN, EN,
+                           get_screenshot_cv_data, momotalk_title, MultiServerType)
+from .InviteDialog import (InviteKind, invitation_cooling_down, invitation_kind,
+                           invite_row_ready, row_center)
 
 
 class InviteStudent(Task):
@@ -16,12 +19,14 @@ class InviteStudent(Task):
     stuind 从0开始，邀请的学生的下标
     """
 
-    def __init__(self, stuind, buy_ticket_used = False, name="InviteStudent") -> None:
+    def __init__(self, stuind, buy_ticket_used=False, name="InviteStudent", *,
+                 both_rooms_touched=False) -> None:
         super().__init__(name)
         self.stuind = abs(stuind)
         # 初始status为失败，只有成功邀请后才改为成功
         self.status = self.STATUS_ERROR
         self.buy_ticket_used = buy_ticket_used
+        self.both_rooms_touched = both_rooms_touched
 
         if buy_ticket_used:
             # 买的邀请卷的按钮
@@ -37,12 +42,69 @@ class InviteStudent(Task):
     def pre_condition(self) -> bool:
         return Page.is_page(PageName.PAGE_CAFE)
 
+    def japanese_confirmation(self):
+        # 只接受本次券种的 OK 和左侧取消按钮。其他通知、购票或单按钮弹窗不确认。
+        found, (x, y), _ = match(button_pic(self.confirm_invite_button_pic), returnpos=True)
+        if not found or not (730 <= x <= 800 and 470 <= y <= 545):
+            return None
+        cancel, (cx, cy), _ = match(button_pic(ButtonName.BUTTON_CANCEL), returnpos=True)
+        if not cancel or not (475 <= cx <= 545 and abs(cy - y) < 12):
+            return None
+        if self.has_cost_popup(notice=False):
+            return None
+        kind = invitation_kind(get_screenshot_cv_data())
+        return (kind, (x, y)) if kind else None
+
+    def invite_japanese(self):
+        if not self.buy_ticket_used and invitation_cooling_down(get_screenshot_cv_data()):
+            logging.info(istr({CN: "普通邀请券冷却中", EN: "Regular ticket on cooldown"}))
+            return
+        if self.has_popup() or not click(self.invite_button_pos):
+            return
+        if not self.run_until(lambda: None, momotalk_title, times=4):
+            return
+        self.scroll_right_up(scrollx=687)
+        if not self.run_until(lambda: None, lambda: momotalk_title() and
+                              invite_row_ready(get_screenshot_cv_data(), self.stuind), times=3):
+            logging.warn(istr({CN: "未找到指定行的招待按钮，不顺延",
+                               EN: "Invite row unavailable, keeping the selected position"}))
+            return
+        if not click(row_center(self.stuind)):
+            return
+        # 等待动画完成，仅对识别通过的弹窗点一次。跨馆换装是单独的一种布局。
+        confirmation = None
+
+        def ready():
+            nonlocal confirmation
+            confirmation = self.japanese_confirmation()
+            return bool(confirmation)
+
+        if not self.run_until(lambda: None, ready, times=4):
+            logging.warn(istr({CN: "未识别到对应邀请确认框，停止邀请",
+                               EN: "Unrecognized invitation, stopping"}))
+            return
+        kind, pos = confirmation
+        logging.info(istr({CN: f"第{self.stuind + 1}位学生：{kind.value}",
+                           EN: f"Student #{self.stuind + 1}: {kind.name}"}))
+        if kind in (InviteKind.TRANSFER, InviteKind.TRANSFER_CHANGE) and not self.both_rooms_touched:
+            logging.warn(istr({CN: "未完成两馆摸头，取消跨馆邀请",
+                               EN: "Skipping transfer until both cafes have been visited"}))
+            return
+        if click(pos) and self.run_until(
+                lambda: None, lambda: Page.is_page(PageName.PAGE_CAFE)
+                and not self.has_popup() and not momotalk_title()):
+            self.status = self.STATUS_SUCCESS
+
     def on_run(self) -> None:
+        if (config.userconfigdict.get("SERVER_TYPE") in MultiServerType.JapanGroup
+                and config.userconfigdict["CAFE_TOUCH_BEFORE_INVITE"]):
+            self.invite_japanese()
+            return
         while(1):
             # 打开邀请界面
             open_momo = self.run_until(
                 lambda: click(self.invite_button_pos),
-                lambda: match(popup_pic(PopupName.POPUP_MOMOTALK)) or match(popup_pic(PopupName.POPUP_MOMOTALK_FANHEXIE)),
+                momotalk_title,
                 times=3
             )
             if not open_momo:

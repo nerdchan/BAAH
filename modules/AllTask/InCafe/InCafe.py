@@ -5,13 +5,15 @@ from modules.AllPage.Page import Page
 from modules.AllTask.InCafe.InviteStudent import InviteStudent
 from modules.AllTask.Task import Task
 from modules.utils.log_utils import logging
-from modules.utils import click, match, button_pic, config, istr, CN, EN
+from modules.utils import (click, match, button_pic, config, istr, CN, EN,
+                           get_screenshot_cv_data, MultiServerType)
 
 # =====
 
 from .CollectPower import CollectPower
 from .TouchHead import TouchHead
 from .BuyTicket import BuyTicket
+from .InviteDialog import current_room
 
 
 class InCafe(Task):
@@ -21,20 +23,22 @@ class InCafe(Task):
         self.touch_only = touch_only
         self.collect = not touch_only and config.userconfigdict["CAFE_COLLECT"]
         self.touch = touch_only or config.userconfigdict["CAFE_TOUCH"]
+        self.japanese = config.userconfigdict.get("SERVER_TYPE") in MultiServerType.JapanGroup
+        self.both_rooms_touched = False
 
     def pre_condition(self) -> bool:
         return self.back_to_home()
     
-    @staticmethod
-    def invite_and_touch(seq, paid=False):
+    def invite_and_touch(self, seq, paid=False):
         if not seq:
             return True
-        invitation = InviteStudent(seq - 1, buy_ticket_used=paid)
+        invitation = InviteStudent(seq - 1, buy_ticket_used=paid,
+                                   both_rooms_touched=self.both_rooms_touched)
         invitation.run()
         if invitation.status != Task.STATUS_SUCCESS:
             logging.warn(istr({CN: "邀请学生失败，跳过补摸", EN: "Invite failed, skipping extra pat"}))
             return Page.is_page(PageName.PAGE_CAFE)
-        return InCafe.touch_students(epochs=1)
+        return self.touch_students(epochs=1)
 
     @staticmethod
     def touch_students(epochs=3):
@@ -62,6 +66,8 @@ class InCafe(Task):
         def arrived():
             if not Page.is_page(PageName.PAGE_CAFE) or self.has_popup():
                 return False
+            if self.japanese:
+                return current_room(get_screenshot_cv_data()) == room
             found, (x, y), score = match(button_pic(ButtonName.BUTTON_CAFE_SET_ROOM),
                                         threshold=0.6, returnpos=True)
             if not found or abs(x - self.switch_pos[0]) > 12 or abs(y - self.switch_pos[1]) > 5:
@@ -81,11 +87,29 @@ class InCafe(Task):
     def visit_rooms(self):
         # 换装可能替换本馆学生，跨馆邀请可能带走另一馆的学生。
         # 在第一次邀请前摸完两馆，同一次运行中每馆只做一次完整摸头。
+        self.both_rooms_touched = False
+        if self.japanese:
+            self.clear_popup()
+            screen = get_screenshot_cv_data()
+            if screen is None or self.has_popup():
+                return False
+            initial = current_room(screen)
+            self.switch_pos = (140, 104)
+            if initial == 2 and not self.switch_room(1):
+                return False
+            if initial is None and match(button_pic(ButtonName.BUTTON_CAFE_SET_ROOM), threshold=0.7):
+                logging.warn(istr({CN: "无法确认当前店号，停止邀请",
+                                   EN: "Cannot verify cafe number, stopping invitations"}))
+                self.touch_students()
+                return False
         if not self.touch_students():
             return False
         self.clear_popup()
-        has_second, self.switch_pos, self.first_score = match(
-            button_pic(ButtonName.BUTTON_CAFE_SET_ROOM), returnpos=True)
+        if self.japanese:
+            has_second = initial is not None
+        else:
+            has_second, self.switch_pos, self.first_score = match(
+                button_pic(ButtonName.BUTTON_CAFE_SET_ROOM), returnpos=True)
         cfg = config.userconfigdict
         invite_first = not self.touch_only and (cfg["CAFE1_INVITE_SEQ"] or cfg["CAFE1_BUY_INVITE_TICKET"])
         invite_second = not self.touch_only and (cfg["CAFE2_INVITE_SEQ"] or cfg["CAFE2_BUY_INVITE_TICKET"])
@@ -96,6 +120,7 @@ class InCafe(Task):
             return True
         if not self.switch_room(2) or not self.touch_students():
             return False
+        self.both_rooms_touched = True
         if invite_first and defer_first:
             if not self.switch_room(1) or not self.invite_in_room(1):
                 return False

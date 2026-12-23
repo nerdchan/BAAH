@@ -210,6 +210,16 @@ def popup_pic(popupname, use_config = None):
     # get_config_pic_path() + "/POPUP" + f"/{popupname}.png"
     return os.path.join(get_config_pic_path(use_config), "POPUP", f"{popupname}.png")
 
+def momotalk_title():
+    """仅国服有第二套标题素材。返回命中的模板名，未打开时返回 None。"""
+    if match(popup_pic(PopupName.POPUP_MOMOTALK)):
+        return PopupName.POPUP_MOMOTALK
+    if (config.userconfigdict.get("SERVER_TYPE") in MultiServerType.CNGroup
+            and match(popup_pic(PopupName.POPUP_MOMOTALK_FANHEXIE))):
+        return PopupName.POPUP_MOMOTALK_FANHEXIE
+    return None
+
+
 def get_grid_solution_json(location, level, ishard=False):
     # 读取DATA/grid_config/quest/里的文件
     ishardstr = "h" if ishard else ""

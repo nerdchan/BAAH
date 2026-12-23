@@ -2,14 +2,13 @@ from modules.utils.log_utils import logging
 
 from DATA.assets.PageName import PageName
 from DATA.assets.ButtonName import ButtonName
-from DATA.assets.PopupName import PopupName
 
 from modules.AllPage.Page import Page
 from modules.AllTask.SubTask.SkipStory import SkipStory
 from modules.AllTask.Task import Task
 
 from modules.utils import (click, swipe, match, page_pic, button_pic, popup_pic, sleep, ocr_area, config, match_pixel,
-                           screenshot)
+                           screenshot, momotalk_title)
 
 
 class InMomotalk(Task):
@@ -113,20 +112,14 @@ class InMomotalk(Task):
         # 点击打开momotalk界面
         openmomo = self.run_until(
             lambda: click((172, 174)),
-            lambda: match(popup_pic(PopupName.POPUP_MOMOTALK)) or match(popup_pic(PopupName.POPUP_MOMOTALK_FANHEXIE))
+            momotalk_title
         )
-        if not openmomo:
+        momotalk_popup_fpath = momotalk_title() if openmomo else None
+        if not momotalk_popup_fpath:
             logging.info({"zh_CN": "未检测到momotalk弹窗，跳过此任务",
                           "en_US": "The momotalk popup is not detected. Skip this task"})
             self.back_to_home()
             return
-        # 分辨是POPUP_MOMOTALK 还是 POPUP_MOMOTALK_FANHEXIE
-        momotalk_popup_fpath = PopupName.POPUP_MOMOTALK
-        """
-        动态匹配的标题： momotalk 或 桃信
-        """
-        if match(popup_pic(PopupName.POPUP_MOMOTALK_FANHEXIE)):
-            momotalk_popup_fpath = PopupName.POPUP_MOMOTALK_FANHEXIE
         # 记住momotalk标题位置
         self.momo_title_pos = match(popup_pic(momotalk_popup_fpath), returnpos=True)[1]
         # 切换到对话界面
